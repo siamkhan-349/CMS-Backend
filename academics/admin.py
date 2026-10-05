@@ -1,0 +1,30 @@
+from django.contrib import admin
+
+from .models import Batch, Unit, Routine, Subject
+
+
+@admin.register(Unit)
+class UnitAdmin(admin.ModelAdmin):
+    list_display = ("label", "public_id")
+    search_fields = ("label", "public_id")
+
+
+@admin.register(Batch)
+class BatchAdmin(admin.ModelAdmin):
+    list_display = ("label", "unit", "public_id")
+    list_filter = ("unit",)
+    search_fields = ("label", "public_id")
+
+
+@admin.register(Subject)
+class SubjectAdmin(admin.ModelAdmin):
+    list_display = ("label", "category", "unit", "amount", "status", "is_active")
+    list_filter = ("category", "status", "is_active", "unit")
+    search_fields = ("label", "unit_name")
+
+
+@admin.register(Routine)
+class RoutineAdmin(admin.ModelAdmin):
+    list_display = ("subject", "unit", "batch", "teacher", "day", "start_time", "end_time", "room", "routine_type", "status")
+    list_filter = ("day", "routine_type", "status", "unit")
+    search_fields = ("subject__label", "teacher__name", "room")

@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.venv/
+*.egg-info/
+
+# Django / DB (real data — never commit)
+db.sqlite3
+*.sqlite3
+
+# Env (secrets — never commit)
+.env
+
+# Runtime / editor junk
+runserver.pid
+*.log
+.kilo/
+.vscode/
+.idea/
+.DS_Store

@@ -305,6 +305,44 @@ class FilterOptionsView(EnvelopeMixin, APIView):
             status=http_status.HTTP_403_FORBIDDEN,
         )
 
+    @staticmethod
+    def _fee_only_statuses():
+        # Admission (2) and Other (3) rows are pure fee configs: no dropdown
+        # anywhere reads them (every subject picker filters status === 1), so
+        # they stay editable even while the filter page is platform-managed.
+        return {Subject.FeeType.ADMISSION, Subject.FeeType.OTHER}
+
+    def _subject_write_exempt(self, public_id=None, payload=None):
+        """Whether a subject write bypasses the platform-managed gate.
+
+        Fee-only rows (status 2/3) are never filters, so any write to one that
+        keeps it one is exempt. A subject option (status 1) doubles as a
+        dropdown entry, so only a price touch is exempt: the amount is fee
+        business data, while name, class, type and active state shape the
+        filter set and stay gated.
+        """
+        payload = payload or {}
+        if public_id:
+            row = Subject.objects.filter(public_id=public_id).first()
+            if not row:
+                return False
+            target = self._fee_type(payload["status"]) if "status" in payload else row.status
+            if row.status in self._fee_only_statuses() and target in self._fee_only_statuses():
+                return True
+            return set(payload.keys()) <= {"amount"}
+        if str(payload.get("category") or "") != "subject":
+            return False
+        if self._fee_type(payload.get("status")) in self._fee_only_statuses():
+            return True
+        if "isActive" in payload:
+            return False
+        row = Subject.objects.filter(
+            unit_name=str(payload.get("unitName") or "").strip(),
+            label=str(payload.get("label") or "").strip(),
+            status=self._fee_type(payload.get("status")),
+        ).first()
+        return row is not None and row.status == Subject.FeeType.SUBJECT
+
     def _subjects(self, is_active=None):
         qs = Subject.objects.all()
         if is_active is not None:
@@ -352,7 +390,9 @@ class FilterOptionsView(EnvelopeMixin, APIView):
         return ok(data, message="Filter options retrieved")
 
     def post(self, request):
-        if not self._filters_write_allowed(request):
+        if not self._subject_write_exempt(payload=request.data) and not self._filters_write_allowed(
+            request
+        ):
             return self._filters_write_denied()
         payload = request.data
         category = str(payload.get("category") or "")
@@ -436,7 +476,10 @@ class FilterOptionsView(EnvelopeMixin, APIView):
         return ok(serialize_filter_option(option), message="Filter option created", status=201)
 
     def put(self, request, public_id=None):
-        if not self._filters_write_allowed(request):
+        exempt = public_id and public_id.startswith("fo_sub_") and self._subject_write_exempt(
+            public_id=public_id, payload=request.data
+        )
+        if not exempt and not self._filters_write_allowed(request):
             return self._filters_write_denied()
         payload = request.data
         if public_id and public_id.startswith("fo_bat_"):
@@ -538,7 +581,10 @@ class FilterOptionsView(EnvelopeMixin, APIView):
         return ok(serialize_filter_option(item), message="Filter option updated")
 
     def delete(self, request, public_id=None):
-        if not self._filters_write_allowed(request):
+        exempt = public_id and public_id.startswith("fo_sub_") and self._subject_write_exempt(
+            public_id=public_id
+        )
+        if not exempt and not self._filters_write_allowed(request):
             return self._filters_write_denied()
         if public_id and public_id.startswith("fo_bat_"):
             batch = Batch.objects.filter(public_id=public_id).first()

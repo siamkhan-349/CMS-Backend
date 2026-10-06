@@ -267,18 +267,50 @@ def serialize_batch(item):
     }
 
 
+def _count_related(batch, name):
+    manager = getattr(batch, name, None)
+    if manager is None:
+        return 0
+    try:
+        return manager.count()
+    except Exception:
+        return 0
+
+
 def batch_usage(batch):
     """Names the records that block a batch from being moved or deleted."""
 
     return {
-        "students": batch.students.count(),
-        "results": batch.result_headers.count(),
+        "students": _count_related(batch, "students"),
+        "exams": _count_related(batch, "omr_exams"),
+        # Backward compat: very old Exam model used this related name.
+        "results": _count_related(batch, "result_headers"),
+        "routines": _count_related(batch, "routines"),
+        "attendances": _count_related(batch, "attendances"),
     }
 
 
 def batch_is_in_use(batch):
     usage = batch_usage(batch)
     return any(usage.values())
+
+
+def batch_detach_for_force_delete(batch):
+    """Unlink a batch so a super-admin force delete never cascades.
+
+    Student/Exam/Routine/Attendance rows all allow a null batch, so point
+    them at None first. Without this, Batch.delete() would CASCADE into
+    exams, routines and attendances and wipe them with the batch.
+    """
+
+    for relation in ("students", "omr_exams", "result_headers", "routines", "attendances"):
+        manager = getattr(batch, relation, None)
+        if manager is None:
+            continue
+        try:
+            manager.update(batch=None)
+        except Exception:
+            continue
 
 
 class FilterOptionsView(EnvelopeMixin, APIView):
@@ -516,12 +548,13 @@ class FilterOptionsView(EnvelopeMixin, APIView):
                 if unit_name and unit_name != batch.unit.label:
                     if batch_is_in_use(batch):
                         usage = batch_usage(batch)
+                        exams = usage.get("exams", 0) + usage.get("results", 0)
                         return Response(
                             {
                                 "success": False,
                                 "message": (
                                     f"Cannot move this batch: it is used by {usage['students']} "
-                                    f"student(s) and {usage['results']} exam(s)."
+                                    f"student(s) and {exams} exam(s)."
                                 ),
                                 "errors": {},
                             },
@@ -594,19 +627,26 @@ class FilterOptionsView(EnvelopeMixin, APIView):
                     status=http_status.HTTP_404_NOT_FOUND,
                 )
             if batch_is_in_use(batch):
-                usage = batch_usage(batch)
-                return Response(
-                    {
-                        "success": False,
-                        "message": (
-                            f"Cannot delete this batch: it is used by {usage['students']} "
-                            f"student(s) and {usage['results']} exam(s). "
-                            "Deactivate it instead."
-                        ),
-                        "errors": {},
-                    },
-                    status=http_status.HTTP_400_BAD_REQUEST,
-                )
+                if getattr(request.user, "is_superadmin", False):
+                    # Super admin may force delete. Detach first so the
+                    # CASCADE on Exam/Routine/Attendance never wipes those
+                    # rows with the batch; students/exams simply go batch-less.
+                    batch_detach_for_force_delete(batch)
+                else:
+                    usage = batch_usage(batch)
+                    exams = usage.get("exams", 0) + usage.get("results", 0)
+                    return Response(
+                        {
+                            "success": False,
+                            "message": (
+                                f"Cannot delete this batch: it is used by {usage['students']} "
+                                f"student(s) and {exams} exam(s). "
+                                "Deactivate it instead."
+                            ),
+                            "errors": {},
+                        },
+                        status=http_status.HTTP_400_BAD_REQUEST,
+                    )
             batch.delete()
             return ok(None, message="Batch deleted")
         if public_id and public_id.startswith("fo_sub_"):

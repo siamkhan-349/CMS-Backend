@@ -79,7 +79,7 @@ SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY") or (
 DEBUG = env_flag("DJANGO_DEBUG", default=True)
 
 ALLOWED_HOSTS = env_list(
-    "DJANGO_ALLOWED_HOSTS", ["localhost", "127.0.0.1", "192.168.20.247"]
+    "DJANGO_ALLOWED_HOSTS", [ "cmsapi.artsoftech.com","localhost", "127.0.0.1", "192.168.20.247"]
 )
 
 APPEND_SLASH = False
@@ -291,6 +291,8 @@ CORS_ALLOWED_ORIGINS = [
     'http://localhost:8080',
     'http://192.168.20.27:5173',
     'http://192.168.20.247:8000',
+    "https://cmsapi.artsoftech.com",
+    "https://cms.artsoftech.com",
 ]
 CORS_ALLOW_CREDENTIALS = False
 CORS_ALLOW_ALL_ORIGINS = False

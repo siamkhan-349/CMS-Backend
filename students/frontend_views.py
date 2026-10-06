@@ -1,5 +1,6 @@
 """Frontend-facing student API (bare routes, camelCase, envelope-wrapped)."""
 
+import datetime
 from decimal import Decimal
 
 from django.db.models import Q
@@ -35,6 +36,36 @@ def _clean_roll(value):
         return int(value)
     except (TypeError, ValueError):
         return None
+
+
+# Spreadsheets speak 1/0, single entry speaks words: map them first so a row
+# marked 0 actually arrives inactive instead of silently falling back to active.
+BULK_STATUS_ALIASES = {
+    "1": "active",
+    "true": "active",
+    "yes": "active",
+    "0": "inactive",
+    "false": "inactive",
+    "no": "inactive",
+    "dropout": "left",
+    "dropped": "left",
+}
+
+
+def _clean_date(value):
+    """An ISO date (YYYY-MM-DD) or None for blank/unreadable.
+
+    Returns a date, or raises ValueError with a human message for a non-blank
+    value that cannot be read, so the row is reported instead of silently
+    dropping the date.
+    """
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        return datetime.date.fromisoformat(text[:10])
+    except ValueError:
+        raise ValueError(f"Invalid date '{text}'. Use YYYY-MM-DD.")
 
 
 def sync_student_subjects(student, subjects, unit=None):
@@ -324,20 +355,51 @@ class StudentViewSet(EnvelopeMixin, ModelViewSet):
                     student.name = name
                     student.batch = batch
                 status = str(row.get("status") or "").strip().lower()
+                # Spreadsheets speak 1/0: map them to words first, so a row
+                # marked 0 actually arrives inactive instead of silently
+                # falling back to active.
+                status = BULK_STATUS_ALIASES.get(status, status)
                 if status in Student.Status.values:
                     student.status = status
+                gender = str(row.get("gender") or "").strip().lower()
+                if gender in Student.Gender.values:
+                    student.gender = gender
                 fields = {
                     "phone": str(row.get("phone") or "").strip(),
                     "address": str(row.get("address") or "").strip(),
-                    "institute_name": str(row.get("instituteName") or "").strip(),
+                    "institute_name": str(
+                        row.get("instituteName", row.get("institute_name", ""))
+                        or ""
+                    ).strip(),
                 }
                 for field, value in fields.items():
                     if value:
                         setattr(student, field, value)
+                # Single entry collects these optionally; bulk used to drop them.
+                dob_raw = row.get("dateOfBirth", row.get("date_of_birth", ""))
+                if str(dob_raw or "").strip():
+                    student.date_of_birth = _clean_date(dob_raw)
+                admission_raw = row.get(
+                    "admissionDate", row.get("admission_date", "")
+                )
+                if str(admission_raw or "").strip():
+                    student.admission_date = _clean_date(admission_raw)
                 guardian_fields = {
-                    "name": str(row.get("guardianName") or "").strip(),
-                    "phone": str(row.get("guardianPhone") or "").strip(),
-                    "phone2": str(row.get("guardianPhone2") or "").strip(),
+                    "name": str(
+                        row.get("guardianName", row.get("guardian_name", ""))
+                        or ""
+                    ).strip(),
+                    "phone": str(
+                        row.get("guardianPhone", row.get("guardian_phone", ""))
+                        or ""
+                    ).strip(),
+                    "phone2": str(
+                        row.get(
+                            "guardianPhone2",
+                            row.get("guardian_phone2", row.get("guardianphone2", "")),
+                        )
+                        or ""
+                    ).strip(),
                 }
                 is_new = student.pk is None
                 student.save()

@@ -26,6 +26,14 @@ EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 ALLOWED_ROLES = ("teacher", "parent", "accountant")
 
+# Which subscription module opens each login panel. Creating (or moving) an
+# account into a locked panel must be refused: the login could never be used.
+ROLE_PANEL_MODULE = {
+    "teacher": "teacher",
+    "accountant": "account",
+    "parent": "parent",
+}
+
 
 def normalize_phone(value):
     digits = re.sub(r"\D+", "", str(value or ""))
@@ -60,6 +68,12 @@ def enabled_module_keys():
 
 def module_enabled(key):
     return key in enabled_module_keys()
+
+
+def role_panel_locked(role):
+    """Whether accounts of this role currently have no panel to sign into."""
+    module = ROLE_PANEL_MODULE.get(str(role or ""))
+    return bool(module) and not module_enabled(module)
 
 
 class CoachingUserFrontSerializer(serializers.Serializer):
@@ -116,6 +130,10 @@ class CoachingUserFrontSerializer(serializers.Serializer):
 class CoachingUserView(EnvelopeMixin, APIView):
     def _filter_queryset(self):
         qs = User.objects.all().order_by("created_at", "pk")
+        # Existing accounts stay listed even for locked panels: the admin can
+        # still rename, deactivate or delete them. Only creating into (or
+        # moving into) a locked panel is refused — see post/put. Parents keep
+        # their historical behaviour below.
         if not module_enabled("parent"):
             qs = qs.exclude(role=User.Role.PARENT)
         params = self.request.query_params
@@ -160,6 +178,11 @@ class CoachingUserView(EnvelopeMixin, APIView):
             )
         role = str(payload.get("role") or "parent")
         role = role if role in ALLOWED_ROLES else "parent"
+        if role_panel_locked(role):
+            return Response(
+                {"success": False, "message": "This account type is locked. Enable its panel first.", "errors": {}},
+                status=HTTP_403_FORBIDDEN,
+            )
         phone = str(payload.get("phone") or "").strip()
         if User.objects.filter(username__iexact=username).exists():
             return Response(
@@ -217,7 +240,16 @@ class CoachingUserView(EnvelopeMixin, APIView):
             user.name = name if name else user.name
         if "role" in payload:
             role = str(payload["role"])
-            user.role = role if role in ALLOWED_ROLES else "parent"
+            role = role if role in ALLOWED_ROLES else "parent"
+            # Moving an account INTO a locked panel is refused; every other
+            # edit (including deactivating a locked-panel account) stays
+            # allowed so locked panels remain manageable.
+            if role != user.role and role_panel_locked(role):
+                return Response(
+                    {"success": False, "message": "This account type is locked. Enable its panel first.", "errors": {}},
+                    status=HTTP_403_FORBIDDEN,
+                )
+            user.role = role
         if "status" in payload:
             user.status = payload["status"]
         if "children" in payload:

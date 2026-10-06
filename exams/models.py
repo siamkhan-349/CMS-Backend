@@ -551,6 +551,11 @@ class ExamTemplateSubject(TimeStampedModel):
 
     class Meta:
         db_table = "exam_template_subjects"
+        # Creation order is the order the admin saved the subjects in, so the
+        # sheet, the key and the grading all read the same block serial. Without
+        # this the database returns the rows in whatever order it likes and a
+        # subject jumps blocks between pages.
+        ordering = ("id",)
         constraints = [
             models.UniqueConstraint(
                 fields=("template", "subject"), name="unique_template_subject"

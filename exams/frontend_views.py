@@ -521,6 +521,7 @@ class ExamFrontSerializer(serializers.Serializer):
     writtenTotal = serializers.SerializerMethodField()
     totalMarks = serializers.SerializerMethodField()
     status = serializers.CharField()
+    rows = serializers.SerializerMethodField()
     subjects = serializers.SerializerMethodField()
     answerKeys = serializers.JSONField(source="answer_keys", required=False)
     createdAt = serializers.SerializerMethodField()
@@ -544,8 +545,19 @@ class ExamFrontSerializer(serializers.Serializer):
     def get_totalMarks(self, obj):
         return decimal_to_number(obj.total_marks)
 
+    def get_rows(self, obj):
+        # Block height lives on the template. Without it the answer key and
+        # sheet preview lay a long subject out as one giant block while
+        # grading (exam_dict_of) splits it — the key then saves under a block
+        # shape the grader never reads.
+        layout = template_layout_of(obj)
+        return layout.get("rows", 0) if layout else 0
+
     def get_subjects(self, obj):
-        return obj.subjects or []
+        # Backfilled with the template's layout (rows/multiple/option layout),
+        # the same reading exam_dict_of grades from. Raw obj.subjects carries
+        # no rows, which collapsed every split subject into a single block.
+        return exam_subjects_of(obj)
 
     def get_createdAt(self, obj):
         return as_datetime_iso(obj.created_at)

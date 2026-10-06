@@ -206,6 +206,10 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 
+# Collected by `manage.py collectstatic` for the production web server
+# (gunicorn does not serve static files). Harmless in development.
+STATIC_ROOT = BASE_DIR / 'staticfiles'
+
 
 # Password hashing (Argon2id first; fallback to Django default PBKDF2)
 # Keep existing PBKDF2 hashes valid for previously-created users.

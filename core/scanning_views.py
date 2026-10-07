@@ -82,7 +82,7 @@ class ScanningStatusView(EnvelopeMixin, APIView):
         # Only exams the backend can actually grade are offered. The scanner
         # reads this list to decide what it is allowed to scan, so an exam whose
         # keys are only half filled in is held back whole rather than handed
-        # over and then refused sheet by sheet.
+        # over and then refused shet by sheet.
         scannable = [exam for exam in exams if self._is_scannable(exam)]
         return ok(
             {

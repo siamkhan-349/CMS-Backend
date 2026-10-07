@@ -57,13 +57,6 @@ def env_flag(name, default=False):
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
-def env_list(name, default):
-    raw = os.environ.get(name)
-    if raw is None or raw.strip() == "":
-        return list(default)
-    return [item.strip() for item in raw.split(",") if item.strip()]
-
-
 # The key that signs every session, every JWT and every signed cookie.
 #
 # The fallback below is the one value here that must never be relied on, and it is
@@ -78,9 +71,7 @@ SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY") or (
 # Off in production, on by default for the development machine.
 DEBUG = env_flag("DJANGO_DEBUG", default=True)
 
-ALLOWED_HOSTS = env_list(
-    "DJANGO_ALLOWED_HOSTS", [ "cmsapi.artsoftech.com","localhost", "127.0.0.1", "192.168.20.247"]
-)
+ALLOWED_HOSTS = ["cmsapi.artsoftech.com", "localhost", "127.0.0.1", "192.168.20.247"]
 
 APPEND_SLASH = False
 

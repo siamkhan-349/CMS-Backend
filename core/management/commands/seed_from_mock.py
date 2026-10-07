@@ -494,6 +494,7 @@ class Command(BaseCommand):
         # per class/batch and suffix repeated names so every seeded student is
         # a distinct person with a distinct roll.
         roll_counters = {}
+        roll_taken = {}
         name_counters = {}
         # The fixture names students by its own ids, and those ids are not the
         # ones the app uses any more. Remember the row against the student it
@@ -503,7 +504,24 @@ class Command(BaseCommand):
             unit = unit_by_public.get(row.get("unitId"))
             batch = resolve_batch(row.get("unitId"), row.get("batchId"))
             roll_key = (unit.id if unit else None, batch.id if batch else None)
-            roll_counters[roll_key] = roll_counters.get(roll_key, 0) + 1
+            taken = roll_taken.setdefault(roll_key, set())
+            # Exported fixtures carry the real rolls — keep them when they are
+            # positive and still free in this class/batch, otherwise renumber
+            # from the top as before (old fixtures name no roll at all).
+            wanted = row.get("roll")
+            try:
+                wanted = int(str(wanted).strip()) if wanted is not None else None
+            except (TypeError, ValueError):
+                wanted = None
+            if wanted and wanted > 0 and wanted not in taken:
+                roll = wanted
+            else:
+                roll_counters[roll_key] = roll_counters.get(roll_key, 0) + 1
+                roll = roll_counters[roll_key]
+                while roll in taken:
+                    roll_counters[roll_key] += 1
+                    roll = roll_counters[roll_key]
+            taken.add(roll)
 
             raw_name = row.get("name", "").strip()
             name_counters[raw_name] = name_counters.get(raw_name, 0) + 1
@@ -517,7 +535,7 @@ class Command(BaseCommand):
                 date_of_birth=to_date(row.get("dateOfBirth")),
                 phone=row.get("phone", ""),
                 address=row.get("address", ""),
-                roll=roll_counters[roll_key],
+                roll=roll,
                 unit=unit,
                 batch=batch,
                 institute_name=row.get("instituteName", ""),
@@ -629,9 +647,11 @@ class Command(BaseCommand):
             batch = []
             for row in chunk:
                 unit = unit_by_public.get(row.get("unitId"))
-                teacher = teacher_by_public.get(row.get("teacherId"))
-                if not unit or not teacher:
+                if not unit:
                     continue
+                # A teacher is often assigned later, so a row without one is a
+                # slot waiting for a teacher, not a reason to drop the row.
+                teacher = teacher_by_public.get(row.get("teacherId"))
                 start = to_time(row.get("startTime"))
                 if not start:
                     continue
@@ -641,8 +661,11 @@ class Command(BaseCommand):
                         unit=unit,
                         batch=resolve_batch(row.get("unitId"), row.get("batchId")),
                         subject=get_subject(row.get("subject", ""), unit),
+                        extra_subjects=[s for s in (row.get("extraSubjects") or []) if s],
                         teacher=teacher,
+                        extra_teachers=[t for t in (row.get("extraTeachers") or []) if t],
                         room=row.get("room", ""),
+                        title=row.get("title", ""),
                         day=DAY_MAP.get(str(row.get("day", "")).lower(), "Sat"),
                         start_time=start,
                         end_time=to_time(row.get("endTime")),
@@ -710,6 +733,7 @@ class Command(BaseCommand):
                         else None,
                         date=to_date(row.get("date")),
                         status=row.get("status", "present"),
+                        entry_time=to_time(row.get("entryTime")),
                     )
                 )
             created += len(batch)
@@ -787,6 +811,7 @@ class Command(BaseCommand):
                         written_marks=num(entry.get("writtenMarks", 0)),
                         marks_obtained=num(entry.get("marksObtained", 0)),
                         remarks=entry.get("remarks", ""),
+                        subject_marks=entry.get("subjectMarks") or {},
                     )
                 )
             ResultEntry.objects.bulk_create(
@@ -975,7 +1000,7 @@ class Command(BaseCommand):
             template_by_public[template.public_id] = template
 
         messages = []
-        exams_by_pk = set(Exam.objects.values_list("pk", flat=True))
+        exams_by_pk = {e.pk: e for e in Exam.objects.all()}
         for row in data["sms_messages.json"]:
             # A result message is filed against the exam it is a result of, which
             # is the only thing that tells a result apart from an attendance
@@ -984,6 +1009,10 @@ class Command(BaseCommand):
             # exam leaves the message with none rather than attaching it to the
             # wrong paper.
             exam_id = to_int(row.get("examId"))
+            if exam_id is None:
+                # Exported fixtures name the exam by its mock id (pks change on
+                # every reseed); fall back to the map built while seeding exams.
+                exam_id = self.exam_ids_by_mock.get(str(row.get("examId") or ""))
             # The fixture names the recipient the same way it names a student,
             # and the app now addresses them by number instead.
             recipient_ref = str(row.get("recipientId") or "")

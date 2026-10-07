@@ -98,6 +98,7 @@ class RoutineFrontSerializer(serializers.Serializer):
     teacherId = serializers.SerializerMethodField()
     teacherIds = serializers.SerializerMethodField()
     room = serializers.CharField()
+    title = serializers.CharField(required=False, allow_blank=True, default="")
     day = serializers.SerializerMethodField()
     startTime = serializers.SerializerMethodField()
     endTime = serializers.SerializerMethodField()
@@ -178,8 +179,11 @@ class RoutineViewSet(EnvelopeMixin, ModelViewSet):
             message="Routines retrieved",
         )
 
-    def _build(self, request, instance=None):
+    def _build(self, request, instance=None, day_override=None):
         payload = request.data
+        return self._build_from_payload(payload, instance=instance, day_override=day_override)
+
+    def _build_from_payload(self, payload, instance=None, day_override=None):
         unit = Unit.objects.filter(
             public_id=payload.get("unitId", "")
         ).first()
@@ -235,7 +239,7 @@ class RoutineViewSet(EnvelopeMixin, ModelViewSet):
             if subject is None:
                 subject = row
         extras = [label for label in seen if label != subject.label]
-        day = parse_day(payload.get("day"))
+        day = parse_day(day_override) if day_override else parse_day(payload.get("day"))
         start = parse_time(payload.get("startTime"))
         end = parse_time(payload.get("endTime"))
         if not day or not start:
@@ -243,6 +247,9 @@ class RoutineViewSet(EnvelopeMixin, ModelViewSet):
         room = str(payload.get("room", ""))
         routine_type = str(payload.get("routineType", "class"))
         status_value = str(payload.get("status", "active"))
+        title = str(payload.get("title", "") or "").strip()
+        if routine_type == "exam" and not title:
+            return None, "Exam name is required."
         clash = find_clash(
             unit, batch, day, start, end, room, teachers, routine_type, exclude=instance
         )
@@ -256,6 +263,7 @@ class RoutineViewSet(EnvelopeMixin, ModelViewSet):
             "teacher": teacher,
             "extra_teachers": extra_teacher_ids,
             "room": room,
+            "title": title,
             "day": day,
             "start_time": start,
             "end_time": end,
@@ -265,6 +273,42 @@ class RoutineViewSet(EnvelopeMixin, ModelViewSet):
         return fields, None
 
     def create(self, request, *args, **kwargs):
+        payload = request.data if isinstance(request.data, dict) else {}
+        raw_days = payload.get("days")
+        if isinstance(raw_days, list) and raw_days:
+            # One class held on several weekdays, same time/teacher/room: save
+            # once, fan out to one row per day. Validate everything first so a
+            # clash on one day does not leave a half-saved set behind.
+            seen_days: list[str] = []
+            for raw in raw_days:
+                parsed = parse_day(raw)
+                if parsed and parsed not in seen_days:
+                    seen_days.append(parsed)
+            if not seen_days:
+                return Response(
+                    {"success": False, "message": "Pick at least one day.", "errors": {}},
+                    status=HTTP_400_BAD_REQUEST,
+                )
+            built: list[dict] = []
+            for day in seen_days:
+                fields, clash = self._build_from_payload(payload, day_override=day)
+                if clash:
+                    day_label = DAY_MAP_REV.get(day, day)
+                    return Response(
+                        {
+                            "success": False,
+                            "message": f"{day_label}: {clash}",
+                            "errors": {},
+                        },
+                        status=HTTP_400_BAD_REQUEST,
+                    )
+                built.append(fields)
+            objs = [Routine.objects.create(**fields) for fields in built]
+            return ok(
+                RoutineFrontSerializer(objs, many=True).data,
+                message=f"{len(objs)} routine entries created",
+                status=201,
+            )
         fields, clash = self._build(request)
         if clash:
             return Response(

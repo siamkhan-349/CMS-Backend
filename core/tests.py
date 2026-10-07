@@ -387,13 +387,15 @@ class ScanningRefusedScanTests(TestCase):
         self.assertEqual(data["refused"][0]["cause"], "answer_key_missing")
 
     def test_a_sheet_naming_a_set_the_exam_does_not_print_is_refused(self):
-        # The exam prints one set and the sheet says set B. The paper on the desk
+        # The exam prints two sets and the sheet says set C. The paper on the desk
         # is perfectly readable, there is just no such paper with that many sets
         # behind it, so the row is kept and refused on its own rather than folded
         # into something vaguer. Which of the two things went wrong is not
-        # guessable from here: the exam may have sat two sets and been saved with
-        # one, or a student shaded a set that was never printed.
-        data = self._submit(self._sheet(set="B"))
+        # guessable from here: the exam may have sat three sets and been saved with
+        # two, or a student shaded a set that was never printed.
+        self.exam.total_sets = 2
+        self.exam.save(update_fields=["total_sets"])
+        data = self._submit(self._sheet(set="C"))
         self.assertEqual(OmrMark.objects.count(), 1)
         self.assertEqual(data["refusedCount"], 1)
         self.assertEqual(data["rejectedCount"], 0)
@@ -404,12 +406,27 @@ class ScanningRefusedScanTests(TestCase):
         # The row keeps the sheet as it was sent, letter and all, so the paper on
         # the desk can be matched to the row; the number it stands for is said
         # back over the wire, where a machine reads it.
-        self.assertEqual(row.answers["set"], "B")
-        self.assertEqual(data["refused"][0]["set"], "2")
+        self.assertEqual(row.answers["set"], "C")
+        self.assertEqual(data["refused"][0]["set"], "3")
         # Which sets it should have been, so the person reading the row can tell
         # a miscounted exam from a miscounted student without going to look.
-        self.assertEqual(data["refused"][0]["printedSets"], "1")
+        self.assertEqual(data["refused"][0]["printedSets"], "1,2")
         self.assertEqual(data["refused"][0]["cause"], "set_not_printed")
+
+    def test_a_wrong_set_on_a_one_set_exam_is_that_set(self):
+        # The exam printed one set, so a set bubble naming anything else is not
+        # a question either: whatever the scanner read, the paper is the one
+        # set that was printed. Same "one answer" rule as the blank bubble —
+        # refusing it would pile set-category rows onto the refused list that
+        # nobody could decide any differently.
+        self.assertEqual(self.exam.total_sets, 1)
+        data = self._submit(self._sheet(set="B"))
+        self.assertEqual(data["savedCount"], 1)
+        self.assertEqual(data["refusedCount"], 0)
+        mark = OmrMark.objects.get()
+        self.assertIsNone(mark.refused_reason)
+        # Filed under the set it was graded against, not the one scanned.
+        self.assertEqual(mark.question_set, "1")
 
     def test_a_set_beyond_the_exams_count_is_refused_before_the_key_is_asked_for(self):
         # Three sets keyed but the exam says it printed two. The key exists, so
@@ -418,7 +435,8 @@ class ScanningRefusedScanTests(TestCase):
         # saying "no key" would point at the wrong thing entirely.
         self.exam.answer_keys = {**self._key(), "2": self._key("2")["2"],
                                  "3": self._key("3")["3"]}
-        self.exam.save(update_fields=["answer_keys"])
+        self.exam.total_sets = 2
+        self.exam.save(update_fields=["answer_keys", "total_sets"])
         data = self._submit(self._sheet(set="C"))
         self.assertEqual(
             OmrMark.objects.get().refused_reason, OmrMark.Reason.SET_NOT_FOUND

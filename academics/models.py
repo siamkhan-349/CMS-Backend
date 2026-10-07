@@ -124,6 +124,10 @@ class Routine(TimeStampedModel, PublicIdModel):
     # `teacher` stays the primary one for clash messages and old readers.
     extra_teachers = models.JSONField(default=list, blank=True)
     room = models.CharField(max_length=128, blank=True)
+    # Exam routines belong to a named exam ("1st Term Exam", "Model Test 1") so
+    # the timetable says which exam each sitting is part of. Class routines
+    # leave this blank — their identity is the subject + batch + time.
+    title = models.CharField(max_length=255, blank=True, default="")
     day = models.CharField(max_length=9, choices=Day.choices)
     start_time = models.TimeField()
     end_time = models.TimeField(null=True, blank=True)

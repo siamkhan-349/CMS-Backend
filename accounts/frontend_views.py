@@ -130,6 +130,9 @@ class CoachingUserFrontSerializer(serializers.Serializer):
 class CoachingUserView(EnvelopeMixin, APIView):
     def _filter_queryset(self):
         qs = User.objects.all().order_by("created_at", "pk")
+        # The superadmin owns the whole system and is managed outside this
+        # screen, so its row is never listed here alongside coaching users.
+        qs = qs.exclude(role=User.Role.SUPERADMIN)
         # Existing accounts stay listed even for locked panels: the admin can
         # still rename, deactivate or delete them. Only creating into (or
         # moving into) a locked panel is refused — see post/put. Parents keep

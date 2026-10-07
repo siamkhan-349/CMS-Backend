@@ -305,23 +305,33 @@ class ScanningSubmitView(EnvelopeMixin, APIView):
             else:
                 return refuse(REASON_NO_SET)
         if _as_int(set_name) not in printed:
-            # The sheet names a set this exam never printed, so there is no
-            # question to answer and no key that could make one: the numbers on
-            # the page are perfectly readable and simply do not belong to a paper
-            # with this many sets. It is refused on its own rather than folded
-            # into something vaguer because it is the one refusal a person can
-            # act on immediately, and which of two things went wrong is not
-            # guessable from here. Either the exam sat more sets than it was
-            # saved with, in which case the fix is to say so and key them, or a
-            # student shaded a set that was never printed, in which case the
-            # sheet says so itself. Keeping the sheet whole is what lets that
-            # call be made from the page rather than by rescanning blind.
-            return refuse(
-                REASON_SET_NOT_FOUND,
-                extra={"examId": exam.pk, "set": str(set_name),
-                       "printedSets": ",".join(str(n) for n in sorted(printed)),
-                       "cause": "set_not_printed"},
-            )
+            if len(printed) == 1:
+                # The same "one answer" rule as the blank bubble above. A
+                # single-set exam has no set choice to get wrong: whatever the
+                # scanner read, the paper is the one set that was printed, so
+                # the sheet is graded against it instead of refused. Without
+                # this a whole class of sheets with nothing wrong on them but a
+                # stray set bubble would pile up waiting for a decision there
+                # was never a question to make.
+                set_name = str(next(iter(printed)))
+            else:
+                # The sheet names a set this exam never printed, so there is no
+                # question to answer and no key that could make one: the numbers on
+                # the page are perfectly readable and simply do not belong to a paper
+                # with this many sets. It is refused on its own rather than folded
+                # into something vaguer because it is the one refusal a person can
+                # act on immediately, and which of two things went wrong is not
+                # guessable from here. Either the exam sat more sets than it was
+                # saved with, in which case the fix is to say so and key them, or a
+                # student shaded a set that was never printed, in which case the
+                # sheet says so itself. Keeping the sheet whole is what lets that
+                # call be made from the page rather than by rescanning blind.
+                return refuse(
+                    REASON_SET_NOT_FOUND,
+                    extra={"examId": exam.pk, "set": str(set_name),
+                           "printedSets": ",".join(str(n) for n in sorted(printed)),
+                           "cause": "set_not_printed"},
+                )
         if not (exam.answer_keys or {}).get(set_name):
             # The set is one the exam does print and its key is not saved. That
             # should not reach here: /scanning/status leaves an exam whose keys

@@ -107,7 +107,7 @@ urlpatterns = [
     path("students/<int:pk>", StudentViewSet.as_view(student_detail), name="students-detail"),
     # Teachers / staff / employees / leaves
     path("teachers", TeacherViewSet.as_view({"get": "list", "post": "create"}), name="teachers-list"),
-    path("teachers/<str:public_id>", TeacherViewSet.as_view({"get": "retrieve", "put": "update"}), name="teachers-detail"),
+    path("teachers/<str:public_id>", TeacherViewSet.as_view({"get": "retrieve", "put": "update", "delete": "destroy"}), name="teachers-detail"),
     path("staff", StaffViewSet.as_view({"get": "list", "post": "create"}), name="staff-list"),
     path("staff/<str:public_id>", StaffViewSet.as_view({"get": "retrieve", "put": "update", "delete": "destroy"}), name="staff-detail"),
     path("employees", EmployeeViewSet.as_view({"get": "list"}), name="employees-list"),
@@ -122,6 +122,7 @@ urlpatterns = [
     path("attendance/<str:public_id>", StudentAttendanceViewSet.as_view({"get": "retrieve", "put": "update", "delete": "destroy"}), name="attendance-detail"),
     path("staff-attendance", StaffAttendanceViewSet.as_view({"get": "list"}), name="staff-attendance-list"),
     path("staff-attendance/monthly", StaffAttendanceViewSet.as_view({"get": "monthly"}), name="staff-attendance-monthly"),
+    path("staff-attendance/months", StaffAttendanceViewSet.as_view({"get": "months"}), name="staff-attendance-months"),
     path("staff-attendance/bulk", StaffAttendanceViewSet.as_view({"post": "bulk"}), name="staff-attendance-bulk"),
     # Academics / meta
     path("routines", RoutineViewSet.as_view(training_actions), name="routines-list"),

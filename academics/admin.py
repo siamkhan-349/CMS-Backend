@@ -25,6 +25,6 @@ class SubjectAdmin(admin.ModelAdmin):
 
 @admin.register(Routine)
 class RoutineAdmin(admin.ModelAdmin):
-    list_display = ("subject", "unit", "batch", "teacher", "day", "start_time", "end_time", "room", "routine_type", "status")
+    list_display = ("title", "subject", "unit", "batch", "teacher", "day", "start_time", "end_time", "room", "routine_type", "status")
     list_filter = ("day", "routine_type", "status", "unit")
-    search_fields = ("subject__label", "teacher__name", "room")
+    search_fields = ("title", "subject__label", "teacher__name", "room")

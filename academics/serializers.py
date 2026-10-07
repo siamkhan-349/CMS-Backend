@@ -25,6 +25,7 @@ class RoutineSerializer(serializers.ModelSerializer):
             "start_time",
             "end_time",
             "room",
+            "title",
             "routine_type",
             "status",
         )

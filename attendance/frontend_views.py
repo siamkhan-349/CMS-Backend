@@ -1,6 +1,7 @@
 """Frontend-facing attendance API (bare routes, envelope-wrapped)."""
 
 from django.db.models import Count, Q
+from django.db.models.functions import TruncMonth
 from rest_framework import serializers
 from rest_framework.decorators import action
 from rest_framework.viewsets import GenericViewSet, ModelViewSet
@@ -238,6 +239,24 @@ class StaffAttendanceViewSet(EnvelopeMixin, GenericViewSet):
         month = request.query_params.get("month", "")
         qs = self.queryset.filter(date__startswith=month[:7]) if len(month) >= 7 else self.queryset.all()
         return ok(_serialize_staff(qs), message="Monthly staff attendance retrieved")
+
+    @action(detail=False, methods=["get"])
+    def months(self, request):
+        """Every YYYY-MM with at least one staff attendance row, newest first.
+
+        Drives the monthly-report month picker so it only offers months that
+        actually have data instead of a free-typed input.
+        """
+        rows = (
+            StaffAttendance.objects.annotate(month=TruncMonth("date"))
+            .values_list("month", flat=True)
+            .distinct()
+            .order_by("-month")
+        )
+        return ok(
+            [m.strftime("%Y-%m") for m in rows if m],
+            message="Staff attendance months retrieved",
+        )
 
     @action(detail=False, methods=["post"])
     def bulk(self, request):

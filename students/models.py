@@ -113,8 +113,11 @@ class Student(TimeStampedModel, StatusModel):
         from finance.models import Payment
 
         self.total_amount = self.studentsubjects.aggregate(s=Sum("amount"))["s"] or 0
+        # A collection counts toward the balance whether the receipt closed the
+        # row (paid) or only part of it (partial). Only cancelled/pending rows
+        # carry no money, so only those are left out.
         paid = Payment.objects.filter(
-            student=self, status=Payment.Status.PAID
+            student=self, status__in=[Payment.Status.PAID, Payment.Status.PARTIAL]
         ).aggregate(s=Sum("paid"))["s"] or 0
         self.paid_amount = paid
         self.due_amount = self.total_amount - self.paid_amount

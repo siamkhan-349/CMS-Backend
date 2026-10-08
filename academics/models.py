@@ -129,6 +129,9 @@ class Routine(TimeStampedModel, PublicIdModel):
     # leave this blank — their identity is the subject + batch + time.
     title = models.CharField(max_length=255, blank=True, default="")
     day = models.CharField(max_length=9, choices=Day.choices)
+    # The calendar date this sitting happens on. Exams live on a date (not a
+    # weekday); weekly classes leave it empty and repeat by `day`.
+    date = models.DateField(null=True, blank=True, db_index=True)
     start_time = models.TimeField()
     end_time = models.TimeField(null=True, blank=True)
     status = models.CharField(

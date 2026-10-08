@@ -460,8 +460,24 @@ class StudentViewSet(EnvelopeMixin, ModelViewSet):
             raise serializers.ValidationError(
                 {"studentIds": "Pick students, or name a class to change."}
             )
+        # A class-wide run covers exactly what the list shows: the same
+        # status/gender/search boxes narrow the write, so the "N in scope"
+        # count the page confirmed is the number the save hits.
+        scope_filters = {
+            "status": str(request.data.get("statusFilter") or "").strip(),
+            "gender": str(request.data.get("gender") or "").strip(),
+            "search": str(request.data.get("search") or "").strip(),
+        }
+        if scope_filters["status"] and scope_filters["status"] not in Student.Status.values:
+            raise serializers.ValidationError(
+                {"statusFilter": "Choose one of: " + ", ".join(Student.Status.values) + "."}
+            )
+        if scope_filters["gender"] and scope_filters["gender"] not in Student.Gender.values:
+            raise serializers.ValidationError(
+                {"gender": "Choose one of: " + ", ".join(Student.Gender.values) + "."}
+            )
 
-        targets = self._bulk_status_targets(raw_ids, unit_id, batch_id)
+        targets = self._bulk_status_targets(raw_ids, unit_id, batch_id, scope_filters)
         # Counted before the write so the response can say how many actually
         # changed: a request that names 40 students of which 38 are already
         # completed has changed 0, and saying 40 would be a lie about the work.
@@ -486,15 +502,18 @@ class StudentViewSet(EnvelopeMixin, ModelViewSet):
             ),
         )
 
-    def _bulk_status_targets(self, raw_ids, unit_id, batch_id):
+    def _bulk_status_targets(self, raw_ids, unit_id, batch_id, scope_filters=None):
         queryset = self.queryset.all()
         if raw_ids:
             ids = [str(i) for i in raw_ids if str(i).strip()]
             return list(self.queryset.filter(pk__in=student_pks(ids)).distinct())
-        queryset = queryset.filter(unit__public_id=unit_id)
+        params = {"unitId": unit_id}
         if batch_id:
-            queryset = queryset.filter(batch__public_id=batch_id)
-        return list(queryset)
+            params["batchId"] = batch_id
+        for key, value in (scope_filters or {}).items():
+            if value:
+                params[key] = value
+        return list(apply_student_filters(queryset, params))
 
     @action(detail=False, methods=["get"], permission_classes=[AllowAny])
     def demo(self, request):

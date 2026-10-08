@@ -69,12 +69,16 @@ class PaymentFrontSerializer(serializers.Serializer):
     due = serializers.SerializerMethodField()
     status = serializers.SerializerMethodField()
     paymentMethod = serializers.SerializerMethodField()
+    paymentMethodLabel = serializers.SerializerMethodField()
     paymentDate = serializers.DateField(source="payment_date", format="%Y-%m-%d")
     paymentMonths = serializers.SerializerMethodField()
     collectorName = serializers.CharField(source="collector_name")
     collectorEmail = serializers.SerializerMethodField()
     receiptNumber = serializers.CharField(source="receipt_number")
     notes = serializers.CharField()
+    studentTotal = serializers.SerializerMethodField()
+    studentPaid = serializers.SerializerMethodField()
+    studentDue = serializers.SerializerMethodField()
     createdAt = serializers.SerializerMethodField()
     updatedAt = serializers.SerializerMethodField()
 
@@ -105,11 +109,23 @@ class PaymentFrontSerializer(serializers.Serializer):
     def get_paymentMethod(self, obj):
         return method_type_of(obj.payment_method)
 
+    def get_paymentMethodLabel(self, obj):
+        return obj.payment_method.label if obj.payment_method else ""
+
     def get_paymentMonths(self, obj):
         return obj.payment_months or []
 
     def get_collectorEmail(self, obj):
         return ""
+
+    def get_studentTotal(self, obj):
+        return float(obj.student.total_amount or 0)
+
+    def get_studentPaid(self, obj):
+        return float(obj.student.paid_amount or 0)
+
+    def get_studentDue(self, obj):
+        return float(obj.student.due_amount or 0)
 
     def get_createdAt(self, obj):
         return as_datetime_iso(obj.created_at)
@@ -417,6 +433,38 @@ class SalaryViewSet(EnvelopeMixin, ModelViewSet):
         employee = Employee.objects.filter(
             public_id=payload.get("employeeId", "")
         ).first()
+        if not employee and payload.get("teacherId"):
+            # Teachers are not employees until their first salary sheet: link
+            # the existing row or provision one from the teacher's profile, so
+            # the teacher detail page can jump straight into a sheet.
+            teacher = Teacher.objects.filter(
+                public_id=payload.get("teacherId")
+            ).first()
+            if not teacher:
+                raise ValueError("Teacher not found")
+            employee = getattr(teacher, "employee", None)
+            if not employee:
+                # Teacher pay is always a fixed amount (monthly/daily/per-class
+                # are all fixed-amount schedules); the employee row only knows
+                # fixed vs percent.
+                salary_type = str(getattr(teacher, "salary_type", "") or "").strip()
+                if salary_type == "percent":
+                    salary_type = Employee.SalaryType.PERCENT
+                else:
+                    salary_type = Employee.SalaryType.FIXED
+                try:
+                    basic = float(getattr(teacher, "basic_salary", 0) or 0)
+                except (TypeError, ValueError):
+                    basic = 0
+                employee = Employee.objects.create(
+                    name=teacher.name,
+                    phone=getattr(teacher, "phone", "") or "",
+                    type=Employee.Type.TEACHER,
+                    teacher=teacher,
+                    joining_date=getattr(teacher, "joining_date", None),
+                    salary_type=salary_type,
+                    basic_salary=basic,
+                )
         if not employee:
             raise ValueError("Employee not found")
         month_value, year_value = parse_month(

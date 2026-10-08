@@ -49,6 +49,27 @@ def parse_time(value):
     return None
 
 
+def parse_date(value):
+    if not value:
+        return None
+    try:
+        return datetime.strptime(str(value).strip()[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
+# datetime.weekday() (Mon=0) to the short day the Routine model stores.
+WEEKDAY_TO_DAY = {
+    0: "Mon",
+    1: "Tue",
+    2: "Wed",
+    3: "Thu",
+    4: "Fri",
+    5: "Sat",
+    6: "Sun",
+}
+
+
 def format_time(value):
     if not value:
         return ""
@@ -139,7 +160,7 @@ class RoutineFrontSerializer(serializers.Serializer):
         return format_time(obj.end_time)
 
     def get_date(self, obj):
-        return ""
+        return obj.date.isoformat() if obj.date else ""
 
     def get_createdAt(self, obj):
         return as_datetime_iso(obj.created_at)
@@ -240,12 +261,18 @@ class RoutineViewSet(EnvelopeMixin, ModelViewSet):
                 subject = row
         extras = [label for label in seen if label != subject.label]
         day = parse_day(day_override) if day_override else parse_day(payload.get("day"))
+        exam_date = parse_date(payload.get("date"))
         start = parse_time(payload.get("startTime"))
         end = parse_time(payload.get("endTime"))
+        routine_type = str(payload.get("routineType", "class"))
+        if routine_type == "exam" and not exam_date:
+            return None, "Exam date is required."
+        if not day and exam_date:
+            # An exam's weekday follows its date; no need to pick both.
+            day = WEEKDAY_TO_DAY.get(exam_date.weekday())
         if not day or not start:
             return None, "Day and start time are required."
         room = str(payload.get("room", ""))
-        routine_type = str(payload.get("routineType", "class"))
         status_value = str(payload.get("status", "active"))
         title = str(payload.get("title", "") or "").strip()
         if routine_type == "exam" and not title:
@@ -265,6 +292,7 @@ class RoutineViewSet(EnvelopeMixin, ModelViewSet):
             "room": room,
             "title": title,
             "day": day,
+            "date": exam_date,
             "start_time": start,
             "end_time": end,
             "status": status_value,

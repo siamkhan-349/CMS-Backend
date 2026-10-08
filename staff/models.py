@@ -7,15 +7,17 @@ from core.models import PublicIdModel, StatusModel, TimeStampedModel
 class Teacher(TimeStampedModel, StatusModel, PublicIdModel):
     object_prefix = "tch"
     class SalaryType(models.TextChoices):
-        FIXED = "fixed", "Fixed"
-        PERCENT = "percent", "Percent"
+        MONTHLY = "monthly", "Monthly"
+        WEEKLY = "weekly", "Weekly"
+        DAILY = "daily", "Daily"
+        PER_CLASS = "per-class", "Per class"
 
     name = models.CharField(max_length=255, db_index=True)
     phone = models.CharField(max_length=20, blank=True)
     designation = models.CharField(max_length=128, blank=True)
     joining_date = models.DateField(null=True, blank=True)
     salary_type = models.CharField(
-        max_length=20, choices=SalaryType.choices, default=SalaryType.FIXED
+        max_length=20, choices=SalaryType.choices, default=SalaryType.MONTHLY
     )
     basic_salary = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     user = models.OneToOneField(

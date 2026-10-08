@@ -151,6 +151,16 @@ class Command(BaseCommand):
             "resultSmsMode": cfg.result_sms_mode if cfg else "after_publish",
             "resultSmsTemplateId": cfg.result_sms_template_id if cfg else "",
             "resultSmsTemplateName": sms_tpl.name if sms_tpl else "",
+            "classStartTime": (
+                cfg.class_start_time.strftime("%H:%M")
+                if cfg and cfg.class_start_time
+                else ""
+            ),
+            "weeklyOffDays": (
+                list(cfg.weekly_off_days)
+                if cfg and cfg.weekly_off_days is not None
+                else ["friday"]
+            ),
         }, dry_run)
 
         self.write(data_dir, "modules.json", [{

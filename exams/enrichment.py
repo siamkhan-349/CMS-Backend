@@ -53,7 +53,10 @@ def is_passing_split(
     written_full = written_full_marks or 0
     total_full = (mcq_full + written_full) or full_marks
     total_pass = ((mcq_pass_marks or 0) + (written_pass_marks or 0)) or pass_marks
-    ratio_ok = total_full == 0 or marks_obtained / total_full >= 0.4
+    # The 40% floor is only the default for a paper with no pass marks at all.
+    # Once the template names a pass (e.g. 50 of 100, or 33 of 100), the
+    # template decides — a hardcoded floor would fail a 35/100 that passed.
+    ratio_ok = total_pass > 0 or total_full == 0 or marks_obtained / total_full >= 0.4
     if pass_rule == "combined":
         return marks_obtained >= total_pass and ratio_ok
     mcq_ok = (not mcq_full) or (mcq_pass_marks or 0) <= 0 or (mcq_marks or 0) >= (mcq_pass_marks or 0)

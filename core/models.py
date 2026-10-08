@@ -92,6 +92,12 @@ class SystemConfig(TimeStampedModel):
     # page in the admin panel at all — then only the super admin can reach it.
     # On by default so existing installs keep the page they already have.
     admin_filters_enabled = models.BooleanField(default=True)
+    # The coaching's day start (HH:MM), used as the default entry time on the
+    # payroll attendance roster. Empty means no default.
+    class_start_time = models.TimeField(null=True, blank=True)
+    # Weekly off days (["friday"], ["friday", "saturday"], or []). Null means
+    # the default (Friday); an explicit empty list means no weekly off day.
+    weekly_off_days = models.JSONField(null=True, blank=True)
 
     class Meta:
         verbose_name = "System Config"

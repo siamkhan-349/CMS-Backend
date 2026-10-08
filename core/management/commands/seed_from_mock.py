@@ -281,6 +281,12 @@ class Command(BaseCommand):
             # left empty here and filled in by `seed_sms`, which is the pass that
             # creates the templates it has to name.
             result_sms_mode=config.get("resultSmsMode", "after_publish"),
+            class_start_time=to_time(config.get("classStartTime")) if config.get("classStartTime") else None,
+            weekly_off_days=(
+                [str(d).strip().lower() for d in config.get("weeklyOffDays")]
+                if isinstance(config.get("weeklyOffDays"), list)
+                else None
+            ),
         )
 
         Module.objects.all().delete()

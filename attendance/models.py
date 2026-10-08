@@ -66,6 +66,9 @@ class StaffAttendance(TimeStampedModel):
         LATE = "late", "Late"
         LEAVE = "leave", "Leave"
         HOLIDAY = "holiday", "Holiday"
+        # No class that day (e.g. a teacher who teaches 2-3 days a week).
+        # Neither present nor absent: reports leave these rows out entirely.
+        OFF = "off", "Off day"
 
     staff_id = models.CharField(max_length=64, db_index=True)
     staff_type = models.CharField(
@@ -90,6 +93,7 @@ class StaffAttendance(TimeStampedModel):
         max_length=20, choices=Status.choices, default=Status.PRESENT
     )
     entry_time = models.TimeField(null=True, blank=True)
+    exit_time = models.TimeField(null=True, blank=True)
 
     class Meta:
         ordering = ("date",)

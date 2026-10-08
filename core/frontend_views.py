@@ -14,6 +14,27 @@ from core.api import EnvelopeMixin, as_datetime_iso, ok
 
 from .models import FilterOption, Module, PaymentMethod, Subscription, SystemConfig
 
+WEEK_DAYS = [
+    "saturday",
+    "sunday",
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+]
+
+DEFAULT_WEEKLY_OFF_DAYS = ["friday"]
+
+
+def normalize_weekly_off_days(raw):
+    """Clean a stored/POSTed off-day list; null/missing means Friday."""
+    if raw is None:
+        return list(DEFAULT_WEEKLY_OFF_DAYS)
+    if not isinstance(raw, (list, tuple)):
+        return list(DEFAULT_WEEKLY_OFF_DAYS)
+    return [day for day in (str(d).strip().lower() for d in raw) if day in WEEK_DAYS]
+
 MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 
@@ -146,6 +167,14 @@ class SystemConfigView(EnvelopeMixin, APIView):
             "resultSmsMode": config.result_sms_mode,
             "resultSmsTemplateId": config.result_sms_template_id,
             "adminFiltersEnabled": config.admin_filters_enabled,
+            "classStartTime": (
+                config.class_start_time.strftime("%H:%M")
+                if config.class_start_time
+                else ""
+            ),
+            "weeklyOffDays": normalize_weekly_off_days(
+                getattr(config, "weekly_off_days", None)
+            ),
             "updatedAt": as_datetime_iso(config.updated_at),
         }
 
@@ -181,6 +210,38 @@ class SystemConfigView(EnvelopeMixin, APIView):
             config.result_sms_template_id = str(payload["resultSmsTemplateId"] or "")
         if "adminFiltersEnabled" in payload:
             config.admin_filters_enabled = bool(payload["adminFiltersEnabled"])
+        if "classStartTime" in payload:
+            raw = str(payload.get("classStartTime") or "").strip()
+            if not raw:
+                config.class_start_time = None
+            else:
+                try:
+                    from datetime import datetime as _dt
+
+                    parsed = _dt.strptime(raw[:5], "%H:%M").time()
+                except ValueError:
+                    return Response(
+                        {"success": False, "message": "Class start time must be HH:MM.", "errors": {}},
+                        status=http_status.HTTP_400_BAD_REQUEST,
+                    )
+                config.class_start_time = parsed
+        if "weeklyOffDays" in payload:
+            raw = payload.get("weeklyOffDays")
+            if raw is None:
+                config.weekly_off_days = None
+            elif isinstance(raw, (list, tuple)):
+                bad = [d for d in (str(x).strip().lower() for x in raw) if d not in WEEK_DAYS]
+                if bad:
+                    return Response(
+                        {"success": False, "message": f"Unknown day: {', '.join(bad)}.", "errors": {}},
+                        status=http_status.HTTP_400_BAD_REQUEST,
+                    )
+                config.weekly_off_days = [str(x).strip().lower() for x in raw]
+            else:
+                return Response(
+                    {"success": False, "message": "Weekly off days must be a list.", "errors": {}},
+                    status=http_status.HTTP_400_BAD_REQUEST,
+                )
         config.save()
         return ok(self._data(config), message="System configuration updated")
 
@@ -1040,7 +1101,13 @@ class ReportsOverviewView(EnvelopeMixin, APIView):
                 for entry in result.entries.all():
                     marks = float(entry.marks_obtained) or 0
                     total += 1
-                    if marks >= pass_marks and (full_marks == 0 or marks / full_marks >= 0.4):
+                    # Same rule as the results page: the template's pass marks
+                    # decide once set; the 40% floor is only the default for a
+                    # paper with no pass marks at all.
+                    if (pass_marks > 0 and marks >= pass_marks) or (
+                        pass_marks <= 0
+                        and (full_marks == 0 or marks / full_marks >= 0.4)
+                    ):
                         passing += 1
             pass_rate_by_unit.append({
                 "unitId": unit_id,

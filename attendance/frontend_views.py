@@ -196,6 +196,7 @@ class StaffAttendanceFrontSerializer(serializers.Serializer):
     date = serializers.DateField(format="%Y-%m-%d")
     status = serializers.ChoiceField(choices=StaffAttendance.Status.choices)
     entryTime = serializers.TimeField(source="entry_time", format="%H:%M", required=False, allow_null=True)
+    exitTime = serializers.TimeField(source="exit_time", format="%H:%M", required=False, allow_null=True)
     createdAt = serializers.SerializerMethodField()
     updatedAt = serializers.SerializerMethodField()
 
@@ -274,12 +275,19 @@ class StaffAttendanceViewSet(EnvelopeMixin, GenericViewSet):
                 employee = Employee_pick(staff_id)
             status = entry.get("status", "present")
             defaults = {"status": status}
-            if status == StaffAttendance.Status.ABSENT:
+            if status in (StaffAttendance.Status.ABSENT, StaffAttendance.Status.OFF):
+                # Nobody off the roster has times to keep.
                 defaults["entry_time"] = None
+                defaults["exit_time"] = None
             else:
+                # Times are sticky: an evening exit-only save must not wipe the
+                # morning's entry, and vice versa. Only a provided time writes.
                 entry_time = _parse_time(entry.get("entryTime"))
                 if entry_time is not None:
                     defaults["entry_time"] = entry_time
+                exit_time = _parse_time(entry.get("exitTime"))
+                if exit_time is not None:
+                    defaults["exit_time"] = exit_time
             defaults["teacher"] = teacher
             defaults["employee"] = employee
             record, _ = StaffAttendance.objects.update_or_create(

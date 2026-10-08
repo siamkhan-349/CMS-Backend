@@ -23,18 +23,24 @@ class TeacherFrontSerializer(serializers.Serializer):
     joiningDate = serializers.DateField(
         source="joining_date", required=False, allow_null=True
     )
-    salaryType = serializers.CharField(source="salary_type", required=False, default="fixed")
+    salaryType = serializers.CharField(source="salary_type", required=False, default="monthly")
     basicSalary = serializers.SerializerMethodField()
     status = serializers.ChoiceField(choices=Teacher.Status.choices)
+    employeeId = serializers.SerializerMethodField()
     createdAt = serializers.SerializerMethodField()
     updatedAt = serializers.SerializerMethodField()
 
     def get_id(self, obj):
         return obj.public_id
 
+    def get_employeeId(self, obj):
+        employee = getattr(obj, "employee", None)
+        return employee.public_id if employee else ""
+
     def get_email(self, obj):
         employee = getattr(obj, "employee", None)
-        return employee.user.email if employee and employee.user else ""
+        user = getattr(employee, "user", None) if employee else None
+        return getattr(user, "email", "") or ""
 
     def get_address(self, obj):
         employee = getattr(obj, "employee", None)
@@ -81,7 +87,7 @@ class EmployeeFrontSerializer(serializers.Serializer):
         return obj.public_id
 
     def get_email(self, obj):
-        return obj.user.email if obj.user else ""
+        return getattr(getattr(obj, "user", None), "email", "") or ""
 
     def get_basicSalary(self, obj):
         return f"{obj.basic_salary:.2f}"
